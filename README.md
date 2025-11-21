@@ -1,4 +1,4 @@
-# Kafka Avro Orders Assignment
+# Kafka Avro Orders
 
 ## Project Overview
 
