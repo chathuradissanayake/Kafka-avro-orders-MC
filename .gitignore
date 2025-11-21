@@ -24,7 +24,6 @@ dist/
 *.log
 
 # IDEs
-.vscode/
 .idea/
 
 # OS files
@@ -34,3 +33,5 @@ Thumbs.db
 # Kafka / temp / local files
 *.data
 *.tmp
+config.bat
+node_modules
