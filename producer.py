@@ -24,15 +24,11 @@ def avro_serialize(schema, record):
 
 PRODUCTS = ["Item1", "Item2", "Item3"]
 
-def produce_orders(total_orders=50, delay=0.5):
-    """
-    Produce a finite number of orders.
-    total_orders: number of messages to send
-    delay: seconds between each message
-    """
-    for _ in range(total_orders):
+def produce_orders(total_orders=100, delay=0.5):   #Produce a finite number of orders with integer orderId
+    
+    for i in range(1, total_orders + 1):
         order = {
-            "orderId": str(uuid.uuid4()),
+            "orderId": str(i),  # <-- incremental integer as string
             "product": random.choice(PRODUCTS),
             "price": round(random.uniform(100.0, 500.0), 2)
         }
@@ -42,6 +38,7 @@ def produce_orders(total_orders=50, delay=0.5):
         time.sleep(delay)
     producer.flush()
     print("Finished producing orders!")
+
 
 if __name__ == "__main__":
     produce_orders()
