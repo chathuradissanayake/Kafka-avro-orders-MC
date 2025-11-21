@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "Aggregate",
+  "namespace": "edu.assignment",
+  "fields": [
+    {"name": "product", "type": "string"},
+    {"name": "avgPrice", "type": "double"},
+    {"name": "count", "type": "long"},
+    {"name": "timestamp", "type": "long"}
+  ]
+}

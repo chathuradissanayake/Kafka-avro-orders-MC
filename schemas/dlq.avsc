@@ -1,0 +1,19 @@
+{
+  "type": "record",
+  "name": "DLQRecord",
+  "namespace": "edu.assignment",
+  "fields": [
+    {"name": "order", "type": ["null", {
+        "type": "record",
+        "name": "Order",
+        "fields": [
+          {"name": "orderId", "type": "string"},
+          {"name": "product", "type": "string"},
+          {"name": "price", "type": "float"}
+        ]
+    }], "default": null},
+    {"name": "errorMessage", "type": "string"},
+    {"name": "attempts", "type": "int"},
+    {"name": "failedAt", "type": "long"}
+  ]
+}
