@@ -1,0 +1,273 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Kafka Orders Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+  </head>
+  <body>
+    <header class="header">
+      <div class="container">
+        <h1>Kafka Orders Dashboard</h1>
+        <div class="header-actions">
+          <form action="/produce" method="post" class="produce-form">
+            <input name="qty" type="number" min="1" value="10" placeholder="Quantity" /> 
+            <button type="submit">Produce Orders</button>
+          </form>
+          <button class="clear-btn" onclick="confirmClear()">Clear Storage</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Metrics Tiles -->
+      <section class="tiles">
+        <div class="tile">
+          <div class="tile-title">Total Orders</div>
+          <div class="tile-value">{{ total_orders }}</div>
+        </div>
+        <div class="tile">
+          <div class="tile-title">Average Price</div>
+          <div class="tile-value">${{ "%.2f"|format(avg_price) }}</div>
+        </div>
+        <div class="tile">
+          <div class="tile-title">Retried Messages</div>
+          <div class="tile-value">{{ retried_count }}</div>
+        </div>
+        <div class="tile">
+          <div class="tile-title">DLQ Messages</div>
+          <div class="tile-value">{{ dlq_count }}</div>
+        </div>
+      </section>
+
+      <!-- Two Column Layout -->
+      <div class="grid-2">
+        <!-- Recent Orders -->
+        <section class="panel compact">
+          <h2>Recent Orders</h2>
+          <div class="table-wrapper">
+            <table class="table" id="ordersTable">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Product</th>
+                  <th>Price</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in recent_orders %}
+                <tr>
+                  <td><span class="mono">{{ r['orderId'] }}</span></td>
+                  <td>{{ r['product'] }}</td>
+                  <td class="price">${{ "%.2f"|format(r['price']) }}</td>
+                  <td class="timestamp">{{ r['processed_at'] }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="empty-state">No orders yet</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination" id="ordersPagination"></div>
+        </section>
+
+        <!-- Recent Retries -->
+        <section class="panel compact">
+          <h2>Recent Retries</h2>
+          <div class="table-wrapper">
+            <table class="table" id="retriesTable">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Product</th>
+                  <th>Price</th>
+                  <th>Attempt</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in recent_retries %}
+                <tr>
+                  <td><span class="mono">{{ r['orderId'] }}</span></td>
+                  <td>{{ r['product'] }}</td>
+                  <td class="price">${{ "%.2f"|format(r['price']) }}</td>
+                  <td><span class="badge">{{ r['attempt'] }}</span></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="empty-state">No retries logged</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination" id="retriesPagination"></div>
+        </section>
+      </div>
+
+      <!-- Product Aggregates - Full Width -->
+      <section class="panel compact">
+        <h2>Product Aggregates</h2>
+        <div class="table-wrapper">
+          <table class="table" id="aggregatesTable">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Average Price</th>
+                <th>Order Count</th>
+                <th>Last Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in aggregates %}
+              <tr>
+                <td><strong>{{ row['product'] }}</strong></td>
+                <td class="price">${{ "%.2f"|format(row['avgPrice']) }}</td>
+                <td>{{ row['count'] }}</td>
+                <td class="timestamp">{{ row['last_updated'] }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="empty-state">No aggregate data</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" id="aggregatesPagination"></div>
+      </section>
+
+      <!-- DLQ Messages - Full Width -->
+      <section class="panel compact">
+        <h2>Dead Letter Queue</h2>
+        <div class="table-wrapper">
+          <table class="table" id="dlqTable">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Order Data</th>
+                <th>Error Message</th>
+                <th>Attempts</th>
+                <th>Failed At</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for d in recent_dlq %}
+              <tr>
+                <td>{{ d['id'] }}</td>
+                <td><pre class="small-pre">{{ d['order_json'] }}</pre></td>
+                <td class="error-msg">{{ d['error_message'] }}</td>
+                <td><span class="badge danger">{{ d['attempts'] }}</span></td>
+                <td class="timestamp">{{ d['failed_at'] }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="5" class="empty-state">No DLQ entries</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" id="dlqPagination"></div>
+      </section>
+
+      <div class="footer-note">
+        <p>💡 Timestamps are in milliseconds since epoch • Refresh page to update data</p>
+      </div>
+    </main>
+
+    <!-- Hidden form for clearing storage -->
+    <form id="clearForm" action="/clear" method="post" style="display: none;"></form>
+
+    <script>
+      function confirmClear() {
+        if (confirm('Are you sure you want to clear all data? This action cannot be undone.')) {
+          document.getElementById('clearForm').submit();
+        }
+      }
+
+      class TablePagination {
+        constructor(tableId, paginationId, rowsPerPage = 10) {
+          this.table = document.getElementById(tableId);
+          this.paginationContainer = document.getElementById(paginationId);
+          this.rowsPerPage = rowsPerPage;
+          this.currentPage = 1;
+          this.rows = [];
+          
+          if (this.table && this.paginationContainer) {
+            this.init();
+          }
+        }
+
+        init() {
+          const tbody = this.table.querySelector('tbody');
+          this.rows = Array.from(tbody.querySelectorAll('tr'));
+          
+          // Don't paginate if only empty state row
+          if (this.rows.length === 1 && this.rows[0].querySelector('.empty-state')) {
+            return;
+          }
+          
+          if (this.rows.length > this.rowsPerPage) {
+            this.render();
+            this.renderPagination();
+          }
+        }
+
+        render() {
+          const start = (this.currentPage - 1) * this.rowsPerPage;
+          const end = start + this.rowsPerPage;
+
+          this.rows.forEach((row, index) => {
+            if (index >= start && index < end) {
+              row.style.display = '';
+            } else {
+              row.style.display = 'none';
+            }
+          });
+        }
+
+        renderPagination() {
+          const totalPages = Math.ceil(this.rows.length / this.rowsPerPage);
+          
+          if (totalPages <= 1) {
+            this.paginationContainer.innerHTML = '';
+            return;
+          }
+
+          let html = '<div class="pagination-controls">';
+          html += `<span class="page-info">Page ${this.currentPage} of ${totalPages}</span>`;
+          html += '<div class="page-buttons">';
+          
+          // Previous button
+          html += `<button class="page-btn" ${this.currentPage === 1 ? 'disabled' : ''} onclick="pagination_${this.table.id}.goToPage(${this.currentPage - 1})">‹</button>`;
+          
+          // Page numbers
+          for (let i = 1; i <= totalPages; i++) {
+            if (i === 1 || i === totalPages || (i >= this.currentPage - 1 && i <= this.currentPage + 1)) {
+              html += `<button class="page-btn ${i === this.currentPage ? 'active' : ''}" onclick="pagination_${this.table.id}.goToPage(${i})">${i}</button>`;
+            } else if (i === this.currentPage - 2 || i === this.currentPage + 2) {
+              html += '<span class="page-dots">...</span>';
+            }
+          }
+          
+          // Next button
+          html += `<button class="page-btn" ${this.currentPage === totalPages ? 'disabled' : ''} onclick="pagination_${this.table.id}.goToPage(${this.currentPage + 1})">›</button>`;
+          
+          html += '</div></div>';
+          this.paginationContainer.innerHTML = html;
+        }
+
+        goToPage(page) {
+          const totalPages = Math.ceil(this.rows.length / this.rowsPerPage);
+          if (page < 1 || page > totalPages) return;
+          
+          this.currentPage = page;
+          this.render();
+          this.renderPagination();
+        }
+      }
+
+      // Initialize pagination for all tables
+      const pagination_ordersTable = new TablePagination('ordersTable', 'ordersPagination');
+      const pagination_retriesTable = new TablePagination('retriesTable', 'retriesPagination');
+      const pagination_aggregatesTable = new TablePagination('aggregatesTable', 'aggregatesPagination');
+      const pagination_dlqTable = new TablePagination('dlqTable', 'dlqPagination');
+    </script>
+  </body>
+</html>
