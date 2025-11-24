@@ -27,10 +27,14 @@ body{font-family: Inter, Arial, sans-serif; margin:0; background:var(--bg); colo
 .table thead th{background:#f8fafc}
 .grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 
+/* two-column grid for Recent Orders + Recent Retries */
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
 /* small devices */
 @media (max-width:900px){
   .tiles{grid-template-columns:repeat(2,1fr)}
   .grid-3{grid-template-columns:1fr}
+  .grid-2{grid-template-columns:1fr}
 }
 
 /* small pre for JSON */
