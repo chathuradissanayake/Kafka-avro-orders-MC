@@ -34,3 +34,7 @@ Thumbs.db
 # Kafka / temp / local files
 *.data
 *.tmp
+
+# Database files
+orders.db
+*.db
