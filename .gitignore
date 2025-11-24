@@ -36,5 +36,5 @@ Thumbs.db
 *.tmp
 
 # Database files
-orders.db
+data/orders.db
 *.db
