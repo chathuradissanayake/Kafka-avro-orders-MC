@@ -14,7 +14,6 @@ DLQ_TOPIC = "orders-dlq"
 AGG_TOPIC = "orders-aggregates"
 DB_PATH = pathlib.Path("data/orders.db")
 
-# Ensure data folder exists
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 # load schemas
@@ -41,16 +40,32 @@ def avro_serialize(schema, record):
     schemaless_writer(bio, schema, record)
     return bio.getvalue()
 
-# DB helpers
-def init_db():
+# ---- DB helpers ----
+def get_conn():
     conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = get_conn()
     c = conn.cursor()
     c.execute("""
-        CREATE TABLE IF NOT EXISTS aggregates (
-            product TEXT PRIMARY KEY,
-            avgPrice REAL,
-            count INTEGER,
-            last_updated INTEGER
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            orderId TEXT,
+            product TEXT,
+            price REAL,
+            processed_at INTEGER
+        )
+    """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS retries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            orderId TEXT,
+            product TEXT,
+            price REAL,
+            attempt INTEGER,
+            logged_at INTEGER
         )
     """)
     c.execute("""
@@ -62,12 +77,47 @@ def init_db():
             failed_at INTEGER
         )
     """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS aggregates (
+            product TEXT PRIMARY KEY,
+            avgPrice REAL,
+            count INTEGER,
+            last_updated INTEGER
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+def insert_order(order):
+    ts = int(time.time() * 1000)
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute("INSERT INTO orders(orderId, product, price, processed_at) VALUES (?, ?, ?, ?)",
+              (order.get("orderId"), order.get("product"), float(order.get("price")), ts))
+    conn.commit()
+    conn.close()
+
+def insert_retry(order, attempt):
+    ts = int(time.time() * 1000)
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute("INSERT INTO retries(orderId, product, price, attempt, logged_at) VALUES (?, ?, ?, ?, ?)",
+              (order.get("orderId"), order.get("product"), float(order.get("price")), attempt, ts))
+    conn.commit()
+    conn.close()
+
+def insert_dlq(order, error_message, attempts):
+    ts = int(time.time() * 1000)
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute("INSERT INTO dlq(order_json, error_message, attempts, failed_at) VALUES (?, ?, ?, ?)",
+              (json.dumps(order) if order is not None else None, str(error_message), attempts, ts))
     conn.commit()
     conn.close()
 
 def upsert_aggregate(product, avgPrice, count):
     ts = int(time.time() * 1000)
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_conn()
     c = conn.cursor()
     c.execute("""
         INSERT INTO aggregates(product, avgPrice, count, last_updated)
@@ -80,27 +130,15 @@ def upsert_aggregate(product, avgPrice, count):
     conn.commit()
     conn.close()
 
-def insert_dlq(order, error_message, attempts):
-    ts = int(time.time() * 1000)
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("""
-        INSERT INTO dlq(order_json, error_message, attempts, failed_at)
-        VALUES (?, ?, ?, ?)
-    """, (json.dumps(order) if order is not None else None, str(error_message), attempts, ts))
-    conn.commit()
-    conn.close()
-
-# running stats per product (keep in-memory for speed; persisted to DB anyway)
-stats = {}  # product -> {count: int, total: float}
+# in-memory per-product stats for speed (persisted to aggregates)
+stats = {}  # product -> {count, total}
 
 MAX_RETRIES = 3
 BASE_BACKOFF = 1.0
 
 def process_order(order):
     """
-    Business logic to process an order.
-    Simulate temporary/permanent failures randomly for demo.
+    Replace this with real logic. For demo, we simulate failures.
     """
     x = random.random()
     if x < 0.05:
@@ -117,37 +155,18 @@ def process_order(order):
     avg = stats[product]["total"] / stats[product]["count"]
     return product, avg, stats[product]["count"]
 
-def send_to_dlq_and_persist(original_order, err_msg, attempts):
-    # Avro-produce to orders-dlq (optional)
-    rec = {
-        "order": original_order,
-        "errorMessage": str(err_msg),
-        "attempts": attempts,
-        "failedAt": int(time.time() * 1000)
-    }
-    try:
-        producer.send(DLQ_TOPIC, value=avro_serialize(DLQ_SCHEMA, rec))
-        producer.flush()
-    except Exception as e:
-        print("Warning: failed to publish to DLQ topic:", e)
-    # persist to sqlite
-    insert_dlq(original_order, err_msg, attempts)
-    print("Persisted to DLQ DB:", rec)
-
-def publish_aggregate_and_persist(product, avg, cnt):
+def publish_aggregate(product, avg, cnt):
     rec = {"product": product, "avgPrice": float(avg), "count": cnt, "timestamp": int(time.time()*1000)}
     try:
         producer.send(AGG_TOPIC, value=avro_serialize(AGG_SCHEMA, rec))
         producer.flush()
     except Exception as e:
-        print("Warning: failed to publish aggregate topic:", e)
-    upsert_aggregate(product, avg, cnt)
-    print(f"Persisted aggregate: {product} avg={avg:.2f} count={cnt}")
+        print("Warn: failed to publish aggregate to kafka:", e)
 
+# ---- Main loop ----
 def main_loop():
     init_db()
-    print("Starting consumer...")
-
+    print("Consumer started, awaiting messages...")
     for msg in consumer:
         raw = msg.value
         try:
@@ -163,24 +182,37 @@ def main_loop():
             try:
                 attempts += 1
                 product, avg, cnt = process_order(order)
-                print(f"Processed order {order['orderId']} product={product} price={order['price']} -> runningAvg={avg:.2f} count={cnt}")
-                publish_aggregate_and_persist(product, avg, cnt)
+                # success: persist order and aggregate
+                insert_order(order)
+                upsert_aggregate(product, avg, cnt)
+                publish_aggregate(product, avg, cnt)
+                print(f"Processed order {order['orderId']} product={product} price={order['price']} avg={avg:.2f}")
                 consumer.commit()
                 break
             except RuntimeError as perm:
                 print("Permanent failure:", perm)
-                send_to_dlq_and_persist(order, perm, attempts)
+                # store to dlq and commit
+                insert_dlq(order, perm, attempts)
+                # optionally publish to DLQ_TOPIC
+                try:
+                    rec = {"order": order, "errorMessage": str(perm), "attempts": attempts, "failedAt": int(time.time()*1000)}
+                    producer.send(DLQ_TOPIC, value=avro_serialize(DLQ_SCHEMA, rec))
+                    producer.flush()
+                except Exception as e:
+                    print("Warn: failed to publish to DLQ topic:", e)
                 consumer.commit()
                 break
             except Exception as temp:
                 print(f"Temporary failure (attempt {attempts}):", temp)
+                # log retry
+                insert_retry(order, attempts)
                 if attempts >= MAX_RETRIES:
                     print("Retries exhausted; moving to DLQ")
-                    send_to_dlq_and_persist(order, temp, attempts)
+                    insert_dlq(order, temp, attempts)
                     consumer.commit()
                     break
                 backoff = BASE_BACKOFF * (2 ** (attempts - 1))
-                print(f"Backing off for {backoff:.1f}s before retry")
+                print(f"Backing off {backoff}s")
                 time.sleep(backoff)
 
 if __name__ == "__main__":
