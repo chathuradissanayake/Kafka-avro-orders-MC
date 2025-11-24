@@ -15,6 +15,7 @@
             <input name="qty" type="number" min="1" value="10" placeholder="Quantity" /> 
             <button type="submit">Produce Orders</button>
           </form>
+          <button class="clear-btn" onclick="confirmClear()">Clear Storage</button>
         </div>
       </div>
     </header>
@@ -46,7 +47,7 @@
         <section class="panel compact">
           <h2>Recent Orders</h2>
           <div class="table-wrapper">
-            <table class="table">
+            <table class="table" id="ordersTable">
               <thead>
                 <tr>
                   <th>Order ID</th>
@@ -69,13 +70,14 @@
               </tbody>
             </table>
           </div>
+          <div class="pagination" id="ordersPagination"></div>
         </section>
 
         <!-- Recent Retries -->
         <section class="panel compact">
           <h2>Recent Retries</h2>
           <div class="table-wrapper">
-            <table class="table">
+            <table class="table" id="retriesTable">
               <thead>
                 <tr>
                   <th>Order ID</th>
@@ -98,6 +100,7 @@
               </tbody>
             </table>
           </div>
+          <div class="pagination" id="retriesPagination"></div>
         </section>
       </div>
 
@@ -105,7 +108,7 @@
       <section class="panel compact">
         <h2>Product Aggregates</h2>
         <div class="table-wrapper">
-          <table class="table">
+          <table class="table" id="aggregatesTable">
             <thead>
               <tr>
                 <th>Product</th>
@@ -128,13 +131,14 @@
             </tbody>
           </table>
         </div>
+        <div class="pagination" id="aggregatesPagination"></div>
       </section>
 
       <!-- DLQ Messages - Full Width -->
       <section class="panel compact">
         <h2>Dead Letter Queue</h2>
         <div class="table-wrapper">
-          <table class="table">
+          <table class="table" id="dlqTable">
             <thead>
               <tr>
                 <th>ID</th>
@@ -159,11 +163,111 @@
             </tbody>
           </table>
         </div>
+        <div class="pagination" id="dlqPagination"></div>
       </section>
 
       <div class="footer-note">
         <p>💡 Timestamps are in milliseconds since epoch • Refresh page to update data</p>
       </div>
     </main>
+
+    <!-- Hidden form for clearing storage -->
+    <form id="clearForm" action="/clear" method="post" style="display: none;"></form>
+
+    <script>
+      function confirmClear() {
+        if (confirm('Are you sure you want to clear all data? This action cannot be undone.')) {
+          document.getElementById('clearForm').submit();
+        }
+      }
+
+      class TablePagination {
+        constructor(tableId, paginationId, rowsPerPage = 10) {
+          this.table = document.getElementById(tableId);
+          this.paginationContainer = document.getElementById(paginationId);
+          this.rowsPerPage = rowsPerPage;
+          this.currentPage = 1;
+          this.rows = [];
+          
+          if (this.table && this.paginationContainer) {
+            this.init();
+          }
+        }
+
+        init() {
+          const tbody = this.table.querySelector('tbody');
+          this.rows = Array.from(tbody.querySelectorAll('tr'));
+          
+          // Don't paginate if only empty state row
+          if (this.rows.length === 1 && this.rows[0].querySelector('.empty-state')) {
+            return;
+          }
+          
+          if (this.rows.length > this.rowsPerPage) {
+            this.render();
+            this.renderPagination();
+          }
+        }
+
+        render() {
+          const start = (this.currentPage - 1) * this.rowsPerPage;
+          const end = start + this.rowsPerPage;
+
+          this.rows.forEach((row, index) => {
+            if (index >= start && index < end) {
+              row.style.display = '';
+            } else {
+              row.style.display = 'none';
+            }
+          });
+        }
+
+        renderPagination() {
+          const totalPages = Math.ceil(this.rows.length / this.rowsPerPage);
+          
+          if (totalPages <= 1) {
+            this.paginationContainer.innerHTML = '';
+            return;
+          }
+
+          let html = '<div class="pagination-controls">';
+          html += `<span class="page-info">Page ${this.currentPage} of ${totalPages}</span>`;
+          html += '<div class="page-buttons">';
+          
+          // Previous button
+          html += `<button class="page-btn" ${this.currentPage === 1 ? 'disabled' : ''} onclick="pagination_${this.table.id}.goToPage(${this.currentPage - 1})">‹</button>`;
+          
+          // Page numbers
+          for (let i = 1; i <= totalPages; i++) {
+            if (i === 1 || i === totalPages || (i >= this.currentPage - 1 && i <= this.currentPage + 1)) {
+              html += `<button class="page-btn ${i === this.currentPage ? 'active' : ''}" onclick="pagination_${this.table.id}.goToPage(${i})">${i}</button>`;
+            } else if (i === this.currentPage - 2 || i === this.currentPage + 2) {
+              html += '<span class="page-dots">...</span>';
+            }
+          }
+          
+          // Next button
+          html += `<button class="page-btn" ${this.currentPage === totalPages ? 'disabled' : ''} onclick="pagination_${this.table.id}.goToPage(${this.currentPage + 1})">›</button>`;
+          
+          html += '</div></div>';
+          this.paginationContainer.innerHTML = html;
+        }
+
+        goToPage(page) {
+          const totalPages = Math.ceil(this.rows.length / this.rowsPerPage);
+          if (page < 1 || page > totalPages) return;
+          
+          this.currentPage = page;
+          this.render();
+          this.renderPagination();
+        }
+      }
+
+      // Initialize pagination for all tables
+      const pagination_ordersTable = new TablePagination('ordersTable', 'ordersPagination');
+      const pagination_retriesTable = new TablePagination('retriesTable', 'retriesPagination');
+      const pagination_aggregatesTable = new TablePagination('aggregatesTable', 'aggregatesPagination');
+      const pagination_dlqTable = new TablePagination('dlqTable', 'dlqPagination');
+    </script>
   </body>
 </html>

@@ -24,7 +24,6 @@ dist/
 *.log
 
 # IDEs
-.vscode/
 .idea/
 
 # OS files
@@ -38,3 +37,5 @@ Thumbs.db
 # Database files
 data/orders.db
 *.db
+config.bat
+node_modules
