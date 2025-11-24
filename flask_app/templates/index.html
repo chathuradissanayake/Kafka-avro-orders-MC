@@ -12,15 +12,15 @@
         <h1>Kafka Orders Dashboard</h1>
         <div class="header-actions">
           <form action="/produce" method="post" class="produce-form">
-            <input name="qty" type="number" min="1" value="10" /> 
-            <button type="submit">Produce</button>
+            <input name="qty" type="number" min="1" value="10" placeholder="Quantity" /> 
+            <button type="submit">Produce Orders</button>
           </form>
         </div>
       </div>
     </header>
 
     <main class="container">
-      <!-- Tiles -->
+      <!-- Metrics Tiles -->
       <section class="tiles">
         <div class="tile">
           <div class="tile-title">Total Orders</div>
@@ -28,7 +28,7 @@
         </div>
         <div class="tile">
           <div class="tile-title">Average Price</div>
-          <div class="tile-value">{{ "%.2f"|format(avg_price) }}</div>
+          <div class="tile-value">${{ "%.2f"|format(avg_price) }}</div>
         </div>
         <div class="tile">
           <div class="tile-title">Retried Messages</div>
@@ -40,97 +40,129 @@
         </div>
       </section>
 
-      <!-- Aggregates -->
-      <section class="panel">
-        <h2>Per-product Aggregates</h2>
-        <table class="table">
-          <thead>
-            <tr><th>Product</th><th>Avg Price</th><th>Count</th><th>Last Updated (ms)</th></tr>
-          </thead>
-          <tbody>
-            {% for row in aggregates %}
-            <tr>
-              <td>{{ row['product'] }}</td>
-              <td>{{ "%.2f"|format(row['avgPrice']) }}</td>
-              <td>{{ row['count'] }}</td>
-              <td>{{ row['last_updated'] }}</td>
-            </tr>
-            {% else %}
-            <tr><td colspan="4">No aggregate data</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </section>
-
+      <!-- Two Column Layout -->
       <div class="grid-2">
         <!-- Recent Orders -->
-        <section class="panel">
+        <section class="panel compact">
           <h2>Recent Orders</h2>
-          <table class="table">
-            <thead><tr><th>OrderId</th><th>Product</th><th>Price</th><th>Processed At (ms)</th></tr></thead>
-            <tbody>
-              {% for r in recent_orders %}
-              <tr>
-                <td>{{ r['orderId'] }}</td>
-                <td>{{ r['product'] }}</td>
-                <td>{{ "%.2f"|format(r['price']) }}</td>
-                <td>{{ r['processed_at'] }}</td>
-              </tr>
-              {% else %}
-              <tr><td colspan="4">No orders yet</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          <div class="table-wrapper">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Product</th>
+                  <th>Price</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in recent_orders %}
+                <tr>
+                  <td><span class="mono">{{ r['orderId'] }}</span></td>
+                  <td>{{ r['product'] }}</td>
+                  <td class="price">${{ "%.2f"|format(r['price']) }}</td>
+                  <td class="timestamp">{{ r['processed_at'] }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="empty-state">No orders yet</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
         </section>
 
-        <!-- Retry Messages -->
-        <section class="panel">
+        <!-- Recent Retries -->
+        <section class="panel compact">
           <h2>Recent Retries</h2>
+          <div class="table-wrapper">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Product</th>
+                  <th>Price</th>
+                  <th>Attempt</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in recent_retries %}
+                <tr>
+                  <td><span class="mono">{{ r['orderId'] }}</span></td>
+                  <td>{{ r['product'] }}</td>
+                  <td class="price">${{ "%.2f"|format(r['price']) }}</td>
+                  <td><span class="badge">{{ r['attempt'] }}</span></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="empty-state">No retries logged</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- Product Aggregates - Full Width -->
+      <section class="panel compact">
+        <h2>Product Aggregates</h2>
+        <div class="table-wrapper">
           <table class="table">
-            <thead><tr><th>OrderId</th><th>Product</th><th>Price</th><th>Attempt</th><th>Logged At</th></tr></thead>
-            <tbody>
-              {% for r in recent_retries %}
+            <thead>
               <tr>
-                <td>{{ r['orderId'] }}</td>
-                <td>{{ r['product'] }}</td>
-                <td>{{ "%.2f"|format(r['price']) }}</td>
-                <td>{{ r['attempt'] }}</td>
-                <td>{{ r['logged_at'] }}</td>
+                <th>Product</th>
+                <th>Average Price</th>
+                <th>Order Count</th>
+                <th>Last Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in aggregates %}
+              <tr>
+                <td><strong>{{ row['product'] }}</strong></td>
+                <td class="price">${{ "%.2f"|format(row['avgPrice']) }}</td>
+                <td>{{ row['count'] }}</td>
+                <td class="timestamp">{{ row['last_updated'] }}</td>
               </tr>
               {% else %}
-              <tr><td colspan="5">No retries logged</td></tr>
+              <tr><td colspan="4" class="empty-state">No aggregate data</td></tr>
               {% endfor %}
             </tbody>
           </table>
-        </section>
+        </div>
+      </section>
 
-        
-      </div>
-      <div>
-        <!-- DLQ -->
-        <section class="panel">
-          <h2>DLQ Messages</h2>
+      <!-- DLQ Messages - Full Width -->
+      <section class="panel compact">
+        <h2>Dead Letter Queue</h2>
+        <div class="table-wrapper">
           <table class="table">
-            <thead><tr><th>ID</th><th>Order</th><th>Error</th><th>Attempts</th><th>Failed At</th></tr></thead>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Order Data</th>
+                <th>Error Message</th>
+                <th>Attempts</th>
+                <th>Failed At</th>
+              </tr>
+            </thead>
             <tbody>
               {% for d in recent_dlq %}
               <tr>
                 <td>{{ d['id'] }}</td>
                 <td><pre class="small-pre">{{ d['order_json'] }}</pre></td>
-                <td>{{ d['error_message'] }}</td>
-                <td>{{ d['attempts'] }}</td>
-                <td>{{ d['failed_at'] }}</td>
+                <td class="error-msg">{{ d['error_message'] }}</td>
+                <td><span class="badge danger">{{ d['attempts'] }}</span></td>
+                <td class="timestamp">{{ d['failed_at'] }}</td>
               </tr>
               {% else %}
-              <tr><td colspan="5">No DLQ entries</td></tr>
+              <tr><td colspan="5" class="empty-state">No DLQ entries</td></tr>
               {% endfor %}
             </tbody>
           </table>
-        </section>
-      </div>
+        </div>
+      </section>
 
-      <div class="panel footer-note">
-        <p>Note: Timestamps are in milliseconds since epoch.</p>
+      <div class="footer-note">
+        <p>💡 Timestamps are in milliseconds since epoch • Refresh page to update data</p>
       </div>
     </main>
   </body>
