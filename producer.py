@@ -40,5 +40,14 @@ def produce_orders(total_orders=100, delay=0.5):   #Produce a finite number of o
     print("Finished producing orders!")
 
 
+# at bottom of producer.py
 if __name__ == "__main__":
-    produce_orders()
+    import sys
+    qty = 50
+    if len(sys.argv) > 1:
+        try:
+            qty = int(sys.argv[1])
+        except:
+            pass
+    produce_orders(total_orders=qty)
+

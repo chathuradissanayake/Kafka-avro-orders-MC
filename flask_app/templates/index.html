@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Kafka Orders - Aggregates</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 24px; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { border: 1px solid #ddd; padding: 8px; }
+      th { background: #f4f4f4; }
+      .actions { margin-bottom: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Orders Aggregates</h1>
+    <div class="actions">
+      <form action="/produce" method="post" style="display:inline;">
+        <label>Produce orders: <input name="qty" type="number" value="10" min="1" /></label>
+        <button type="submit">Produce</button>
+      </form>
+      <a href="/dlq" style="margin-left: 20px;">View DLQ</a>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>Product</th><th>Average Price</th><th>Count</th><th>Last Updated (ms)</th></tr>
+      </thead>
+      <tbody>
+        {% for row in aggregates %}
+        <tr>
+          <td>{{ row['product'] }}</td>
+          <td>{{ "%.2f"|format(row['avgPrice']) }}</td>
+          <td>{{ row['count'] }}</td>
+          <td>{{ row['last_updated'] }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4">No aggregates yet</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </body>
+</html>
