@@ -1,4 +1,3 @@
-import utils.session
 import time
 import uuid
 import random
