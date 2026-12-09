@@ -33,5 +33,3 @@ Thumbs.db
 # Kafka / temp / local files
 *.data
 *.tmp
-config.bat
-node_modules
